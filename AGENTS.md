@@ -47,3 +47,7 @@ For each task or PR include:
 - Act: RED (or documented characterization equivalent), GREEN, REFACTOR; actual commands/outcomes.
 - Evaluate: regression and acceptance evidence, AI eval results when applicable, diff review, outstanding risks and limitations, result (ACCEPT or REPLAN).
 No completion without an honest verification record.
+
+## 5. GitHub code review
+- Use the repository skill `.agents/skills/github-code-review/SKILL.md` (Codex) or `.claude/skills/github-code-review/SKILL.md` (Claude Code) for PR reviews through the configured GitHub MCP server. The latter is the shared canonical workflow.
+- Review independently using Plan → Act → Evaluate; validate TDD evidence, actual tests, specs and CI at the pinned PR head. Default to read-only findings; submit review comments only on explicit request. No automatic approval or merge.

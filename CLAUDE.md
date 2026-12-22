@@ -24,3 +24,6 @@
 - No production data, copied employer code, secrets or sensitive logs. Synthetic fixtures only.
 - Use released versions pinned through BOMs; consult official documentation and verify compatibility. Do not silently use incubating APIs or change the requested versions.
 - Public API and code in English; document limitations and explicitly label simulated events.
+
+## GitHub code review
+Use `/github-code-review` or load `.claude/skills/github-code-review/SKILL.md` to review pull requests via the configured GitHub MCP server. Report evidence-based findings; publish only on explicit request. Follow AGENTS.md.
