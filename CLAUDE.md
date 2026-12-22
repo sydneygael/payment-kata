@@ -1,5 +1,8 @@
 # Repository instructions for AI-assisted development
 
+## Mandatory workflow
+- Read and follow [AGENTS.md](AGENTS.md), the canonical instructions for mandatory TDD and Plan → Act → Evaluate. Apply them to every change, including the migration; document characterization-test exceptions honestly.
+
 ## Read before implementation
 - README.md (OnePay business contract).
 - specs/README.md and SPEC-001, then SPEC-002 spec, architecture and tasks.
@@ -8,7 +11,7 @@
 ## Workflow
 1. Confirm objective, constraints and acceptance criteria; propose a small implementation plan.
 2. Migration first: baseline build, Boot 4.2.1 and compatibility changes; no AI features in the migration commit.
-3. Write/extend tests before feature code where practical; verify behavior with real domain and storage integration, not only mocks.
+3. Follow mandatory TDD (Red → Green → Refactor) per AGENTS.md; verify behavior with real domain and storage integration, not only mocks.
 4. Apply minimal changes; preserve Java 25, Kotlin Gradle DSL and existing module/port boundaries.
 5. Run relevant tests then ./gradlew clean build; report actual outputs, unrun tests and failures. Record evidence in PR and update tasks only after verification.
 6. Review diff for regressions, data exposure, hallucinated sources, dependency conflicts and scope creep. Never claim success without evidence.
