@@ -1,6 +1,6 @@
 # SPEC-001 — Spring Boot 4.2 migration
 
-Status: proposed | 2026-12-23 | Prerequisite of SPEC-002
+Status: implemented and [verified locally](verification.md) | 2026-12-23 | Prerequisite of SPEC-002
 
 ## Baseline (main, 292b8b70)
 - Kotlin Gradle DSL; Java toolchain 25; Gradle wrapper 9.3.1.

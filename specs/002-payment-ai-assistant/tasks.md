@@ -3,8 +3,8 @@
 Complete sequentially, small reviewable commits. Do not mark checks complete before executing.
 
 ## M0 — Migration
-- [ ] T01 Run and record baseline (versions, tests, known failures).
-- [ ] T02 Implement SPEC-001 migration, dependency resolution, JSON/OpenAPI checks.
+- [x] T01 Run and record [baseline](../001-spring-boot-migration/verification.md) (versions, tests, known failures).
+- [x] T02 Implement SPEC-001 migration, dependency resolution, JSON/OpenAPI checks.
 - [ ] T03 Validate all modules and review independently.
 Gate: migration green before integrating AI.
 
