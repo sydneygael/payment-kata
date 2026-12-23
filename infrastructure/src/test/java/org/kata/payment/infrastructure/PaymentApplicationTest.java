@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.kata.payment.infrastructure.adapter.in.rest.dto.PaymentResponse;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -37,6 +38,20 @@ class PaymentApplicationTest {
         mvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    @Test
+    void keepsAiDisabledByDefaultAndPaymentApiAvailable(@Autowired Environment environment) throws Exception {
+        assertThat(environment.getProperty("app.ai.enabled")).isEqualTo("false");
+        assertThat(environment.getProperty("spring.ai.model.chat")).isEqualTo("none");
+        assertThat(environment.getProperty("spring.ai.model.embedding")).isEqualTo("none");
+
+        mvc.perform(post("/ai/investigations").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"paymentId\":\"" + java.util.UUID.randomUUID()
+                                + "\",\"question\":\"Why is this payment pending?\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message").value("AI investigations are unavailable."));
+        mvc.perform(get("/payments")).andExpect(status().isOk());
     }
 
     @Test

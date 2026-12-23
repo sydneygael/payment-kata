@@ -10,14 +10,16 @@ Gate: migration green before integrating AI.
 
 ## M1 — Read-only assistant
 - [ ] T04 Write failing domain/use-case tests for snapshot, unknown ID, terminal state and no-history behavior.
-- [ ] T05 Add investigation contracts/port, deterministic evidence and conditional endpoint; verify no change to payment contract.
-- [ ] T06 Add Spring AI BOM/local profile, ChatClient adapter, versioned prompt, explicit typed tools; no model in default startup.
-- [ ] T07 Implement strict result validation, failure mapping, privacy and deadlines; verify no write capabilities.
-- [ ] T08 Add local runbooks and RAG ingestion with stable citations, empty corpus behavior and adversarial content fixtures.
-- [ ] T09 Add Cucumber AC-01–AC-09 with fake adapter and tool/JSON integration tests with stub model HTTP server.
+- [x] T05 Add investigation contracts/port, deterministic evidence and conditional endpoint; verify no change to payment contract.
+- [x] T06 Add Spring AI BOM/local profile, ChatClient adapter, versioned prompt, explicit typed tools; no model in default startup.
+- [x] T07 Implement strict result validation, failure mapping, privacy and deadlines; verify no write capabilities.
+- [x] T08 Add local runbooks and RAG ingestion with stable citations, empty corpus behavior and adversarial content fixtures.
+- [x] T09 Add Cucumber AC-01–AC-09 with fake adapter and tool/JSON integration tests with stub model HTTP server.
 - [ ] T10 Provide documented real Ollama smoke/eval task and example requests; record results, not assumed numbers.
 - [ ] T11 Add observation checks, review threat model, README architecture and reproducible setup.
 Gate: M1 works in CI without external model, keys or paid service; explicit real-model test executed separately before portfolio demonstration.
+
+T04, T10 and T11 stay open: see [verification](verification.md) (RED runs not recorded, no real-model result, setup not executed). AC-09 is covered by application tests rather than Cucumber.
 
 ## M2 — Extensions (optional, separate review)
 - [ ] Synthetic event/reconciliation read model; idempotent event ingestion and tests.

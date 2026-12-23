@@ -66,6 +66,78 @@ For a separate local smoke test, start a fresh default server and run `./gradlew
 
 See the [SPEC-001 verification record](specs/001-spring-boot-migration/verification.md) for before/after results and rollback.
 
+## Payment AI investigator (SPEC-002)
+
+A read-only assistant that explains the state of a synthetic payment from verified evidence. It is disabled by default: `POST /ai/investigations` then answers 503, and the payment API is unaffected.
+
+```mermaid
+flowchart LR
+  C[InvestigationController] --> U[InvestigatePayment]
+  U --> R[ReadPayment]
+  U --> S[RunbookSearch]
+  U --> M[InvestigationModel]
+  M --> A[Spring AI ChatClient] --> O[Local Ollama]
+  A --> T[Two read-only tools bound to the payment]
+  U --> V[ModelAnswerValidator]
+```
+
+The domain (plain Java) computes status, total and allowed transitions, and validates the model answer. Spring AI 2.1.1, the prompt (`prompts/investigation-system-v1.st`) and the runbooks (`runbooks/*.md`) live in `infrastructure`.
+
+### Run it locally
+
+Install [Ollama](https://ollama.com), pull a tool-capable model, then start the application with the `ai-ollama` profile, which listens on 127.0.0.1 only.
+
+```sh
+ollama pull qwen3:8b
+./gradlew build
+java -jar infrastructure/build/libs/payment.jar --spring.profiles.active=ai-ollama
+```
+
+Create a synthetic payment, then investigate it with the returned `id`.
+
+```sh
+curl -X POST http://127.0.0.1:9090/payments -H 'Content-Type: application/json' \
+  -d '{"paymentType":"CREDIT_CARD","paymentStatus":"NEW","items":[{"name":"T-shirt","price":19.99,"quantity":5}]}'
+curl -X POST http://127.0.0.1:9090/ai/investigations -H 'Content-Type: application/json' \
+  -d '{"paymentId":"<id>","question":"Is this payment immediately capturable?"}'
+```
+
+The response contains `investigationId`, `paymentId`, `status`, `assessment` (`EXPLAINED` or `INSUFFICIENT_EVIDENCE`), `summary`, `facts`, `hypotheses`, `recommendedChecks` and `citations`. Errors: 400 invalid request, 404 unknown payment, 502 invalid model answer after one retry, 503 disabled, busy or unavailable provider, 504 timeout.
+
+### Configuration
+
+| Property | Default in `ai-ollama` |
+| --- | --- |
+| `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` |
+| `OLLAMA_CHAT_MODEL` | `qwen3:8b` |
+| `OLLAMA_EMBEDDING_MODEL` (vector mode only) | `nomic-embed-text` |
+| `app.ai.request-timeout` (per model attempt) | `20s` |
+| `app.ai.max-concurrency` | `2` |
+| `app.ai.max-tool-calls` | `5` |
+| `app.ai.rag.mode` | `lexical` (`vector` uses an in-memory store) |
+| `app.ai.rag.top-k` | `4` |
+
+### Test and evaluate
+
+`./gradlew test` needs no model, key or network access: adapter tests use a stub HTTP server and `assistant.feature` uses a scripted model. The real-model evaluation is opt-in:
+
+```sh
+./gradlew :infrastructure:aiEval
+```
+
+It runs the 22 golden fixtures (`eval/golden-fixtures-v1.json`), three times each unless `AI_EVAL_REPEATS` says otherwise, and writes `infrastructure/build/reports/ai-eval/report.md`. It is reported as skipped when Ollama or the model is unavailable. No real-model result has been recorded yet.
+
+### Safety and limitations
+
+- The only tools take no argument and read the payment bound to the request. There is no write, SQL, shell or HTTP tool.
+- Questions and runbook passages are untrusted data. Unknown citations, unsupported hypotheses, foreign payment identifiers and oversized answers are rejected.
+- Error messages are generic. Logs and metrics (`payment.ai.investigations`) carry no question, answer or payment identifier.
+- The validator does not check the meaning of the model's free text: a wrong summary with valid citations would pass. Human review is required before any payment action.
+- There is no authentication. Keep the assistant on localhost with synthetic data.
+- The application has no provider integration or event history, and the domain model has no currency.
+
+See the [SPEC-002 verification record](specs/002-payment-ai-assistant/verification.md).
+
 ## Submission
 
 The API must be built in English.

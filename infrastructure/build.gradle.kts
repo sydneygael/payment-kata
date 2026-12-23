@@ -7,6 +7,10 @@ java {
 }
 
 dependencies {
+    implementation(platform("org.springframework.ai:spring-ai-bom:2.1.1"))
+    implementation("org.springframework.ai:spring-ai-starter-model-ollama")
+    implementation("org.springframework.ai:spring-ai-vector-store")
+
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-restclient")
     implementation("org.springframework.boot:spring-boot-starter-batch")
@@ -19,6 +23,23 @@ dependencies {
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")
+}
+
+tasks.test {
+    useJUnitPlatform {
+        excludeTags("ai-eval")
+    }
+}
+
+tasks.register<Test>("aiEval") {
+    group = "verification"
+    description = "Evaluates the investigation assistant against a local Ollama model (opt-in)."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform {
+        includeTags("ai-eval")
+    }
+    outputs.upToDateWhen { false }
 }
 
 tasks.withType<org.springframework.boot.gradle.tasks.bundling.BootJar> {
