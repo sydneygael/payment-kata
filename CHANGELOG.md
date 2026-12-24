@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Added
+- SPEC-002 M2 (2026-12-24) adds synthetic history, expiring authenticated sessions, prompt v2, local stdio MCP and an optional Ollama Cloud profile. The opt-in `:infrastructure:aiCompare` report uses the same golden fixtures on both profiles. No real inference, quality or latency measurements were authorized for this delivery.
+- A separate pgvector database uses the Boot 4.2.1 BOM versions of PostgreSQL JDBC (42.7.15) and Testcontainers (2.0.5). The index uses `pgvector/pgvector:pg16`. See [M2 evidence](specs/002-payment-ai-assistant/m2-verification.md).
 - SPEC-002 M1: read-only payment AI investigator (`POST /ai/investigations`), disabled by default.
 - Spring AI 2.1.1 with a local Ollama adapter, two read-only tools and versioned runbooks with citations.
 - Opt-in real-model evaluation (`:infrastructure:aiEval`) and load smoke (`:perf-test:gatlingAi`).

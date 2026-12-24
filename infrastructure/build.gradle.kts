@@ -16,6 +16,8 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-batch")
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     runtimeOnly("com.h2database:h2")
+    runtimeOnly("org.postgresql:postgresql")
+    testImplementation("org.testcontainers:testcontainers")
     implementation("org.springframework.boot:spring-boot-starter-actuator")
 
     implementation(project(":domain"))
@@ -27,8 +29,25 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform {
-        excludeTags("ai-eval")
+        excludeTags("ai-eval", "pgvector")
     }
+}
+
+tasks.register<Test>("pgvectorTest") {
+    group = "verification"
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("pgvector") }
+}
+
+tasks.register<Test>("aiCompare") {
+    group = "verification"
+    description = "Compare local and cloud Ollama with synthetic fixtures (opt-in, may consume quota)."
+    testClassesDirs = sourceSets.test.get().output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("ai-eval") }
+    systemProperty("ai.compare", "true")
+    outputs.upToDateWhen { false }
 }
 
 tasks.register<Test>("aiEval") {

@@ -22,11 +22,13 @@ Gate: M1 works in CI without external model, keys or paid service; explicit real
 T04, T10 and T11 stay open: see [verification](verification.md) (RED runs not recorded, no real-model result, setup not executed). AC-09 is covered by application tests rather than Cucumber.
 
 ## M2 — Extensions (optional, separate review)
-- [ ] Synthetic event/reconciliation read model; idempotent event ingestion and tests.
-- [ ] Persistent pgvector profile, reindex/document migrations and Testcontainers.
-- [ ] Session-scoped chat memory with TTL, reset, isolation and concurrency tests.
-- [ ] Read-only MCP server with scoped calls, optional cloud model profile.
+- [x] Synthetic event/reconciliation read model; idempotent event ingestion and tests.
+- [x] Persistent pgvector profile, reindex/document migrations and Testcontainers.
+- [x] Session-scoped chat memory with TTL, reset, isolation and concurrency tests.
+- [x] Read-only MCP server with scoped calls, optional cloud model profile.
 - [ ] Compare local/cloud latency and answer quality; optional LangChain4j adapter in a later spec, not required for this request.
+
+[M2 verification](m2-verification.md) covers deterministic tests only. The comparison task is ready, but real calls were explicitly excluded. No provider measurements are available.
 
 ## Verification pyramid
 1. Pure JUnit/AssertJ: business invariants, immutable snapshot, deterministic monetary computation, output/citation validators. Avoid mocking arithmetic or domain transition behavior.

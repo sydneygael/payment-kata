@@ -19,6 +19,7 @@ public class InvestigatePayment {
     private final RunbookSearch runbookSearch;
     private final ModelAnswerValidator validator;
     private final Duration timeBudget;
+    private final PaymentHistory history;
 
     public InvestigatePayment(ReadPayment readPayment, InvestigationModel model, RunbookSearch runbookSearch) {
         this(readPayment, model, runbookSearch, DEFAULT_TIME_BUDGET);
@@ -26,6 +27,12 @@ public class InvestigatePayment {
 
     public InvestigatePayment(ReadPayment readPayment, InvestigationModel model, RunbookSearch runbookSearch,
                               Duration timeBudget) {
+        this(readPayment, model, runbookSearch, timeBudget, id -> List.of());
+    }
+
+    public InvestigatePayment(ReadPayment readPayment, InvestigationModel model, RunbookSearch runbookSearch,
+                              Duration timeBudget, PaymentHistory history) {
+        this.history = Objects.requireNonNull(history);
         this.timeBudget = Objects.requireNonNull(timeBudget);
         this.readPayment = Objects.requireNonNull(readPayment);
         this.model = Objects.requireNonNull(model);
@@ -34,19 +41,25 @@ public class InvestigatePayment {
     }
 
     public InvestigationResult execute(InvestigationRequest request) {
+        return execute(request, List.of());
+    }
+
+    public InvestigationResult execute(InvestigationRequest request, List<InvestigationContext.Turn> previousTurns) {
         Objects.requireNonNull(request);
         var payment = readPayment.execute(new PaymentId(request.paymentId()));
         var snapshot = PaymentSnapshot.from(payment);
         var deadline = InvestigationDeadline.after(timeBudget);
         var passages = findPassages(request.question());
         var context = new InvestigationContext(snapshot, TransitionPolicy.allowedFrom(snapshot.status()),
-                request.question(), passages, deadline);
+                request.question(), passages, deadline, new java.util.concurrent.atomic.AtomicInteger(),
+                history.forPayment(snapshot.id()), previousTurns);
 
         for (var attempt = 0; attempt < 2; attempt++) {
             try {
                 var answer = model.answer(context);
                 validator.validate(answer, passages, snapshot);
-                return InvestigationResult.from(snapshot, answer, facts(snapshot), citations(passages, answer));
+                return InvestigationResult.from(snapshot, answer, facts(snapshot, context.history()),
+                        citations(passages, answer));
             } catch (InvalidModelResponse exception) {
                 if (attempt == 1) {
                     throw exception;
@@ -65,7 +78,7 @@ public class InvestigatePayment {
         }
     }
 
-    private static List<Fact> facts(PaymentSnapshot snapshot) {
+    private static List<Fact> facts(PaymentSnapshot snapshot, List<Fact> history) {
         var sourceId = "payment:" + snapshot.id() + ":snapshot";
         var facts = new ArrayList<Fact>();
         facts.add(new Fact("Payment status is " + snapshot.status() + ".", sourceId));
@@ -78,7 +91,11 @@ public class InvestigatePayment {
                 .toList();
         facts.add(new Fact("Allowed next statuses are " + (allowedTransitions.isEmpty()
                 ? "none" : String.join(", ", allowedTransitions)) + ".", sourceId));
-        facts.add(new Fact("Event history and provider response are unavailable for this payment.", sourceId));
+        if (history.isEmpty()) {
+            facts.add(new Fact("Event history and provider response are unavailable for this payment.", sourceId));
+        } else {
+            facts.addAll(history);
+        }
         return List.copyOf(facts);
     }
 

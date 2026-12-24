@@ -30,6 +30,19 @@ class EvaluationHarnessTest {
     }
 
     @Test
+    void timeoutCannotCountAsValidStructuredOutputInProviderComparison() {
+        var repository = new PaymentInMemoryAdapter();
+        var service = new InvestigatePayment(new ReadPayment(repository), context -> {
+            throw new org.kata.payment.domain.usecase.investigation.InvestigationTimeout();
+        }, query -> List.of());
+        var report = EvaluationHarness.run(service, repository, EvaluationHarness.fixtures(), 1);
+        assertThat(report.parseValidity()).isZero();
+        assertThat(OllamaInvestigationEvaluationTest.compare(report, report))
+                .contains("| Local |", "| Cloud |", "p95 ms", "Expected source");
+        assertThat(report.assessmentAccuracy()).isZero();
+    }
+
+    @Test
     void measuresAModelThatNeverExplainsWithoutInflatingItsScore() {
         var repository = new PaymentInMemoryAdapter();
         var investigatePayment = new InvestigatePayment(new ReadPayment(repository),

@@ -96,6 +96,8 @@ public class SpringAiInvestigationModel implements InvestigationModel, AutoClose
     private ModelAnswer callModel(InvestigationContext context) {
         var userPayload = objectMapper.writeValueAsString(Map.of(
                 "question", context.question(),
+                "simulatedHistory", context.history(),
+                "previousTurns", context.previousTurns(),
                 "paymentSnapshot", context.snapshot(),
                 "allowedTransitions", context.allowedTransitions(),
                 "runbookPassages", context.passages().stream().map(passage -> Map.of(

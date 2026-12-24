@@ -98,7 +98,7 @@ public record RunbookCorpus(List<RunbookPassage> passages) {
         }
     }
 
-    private static String sha256(String content) {
+    static String sha256(String content) {
         try {
             return HexFormat.of().formatHex(
                     MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8)));

@@ -137,6 +137,42 @@ class InvestigationControllerTest {
         assertEquals(List.of(Tag.of("outcome", "timeout")), timer.getId().getTags());
     }
 
+    @Test
+    void sessionsRequireAuthenticationAndSupportReset() throws Exception {
+        var id = UUID.randomUUID().toString();
+        var body = request(id).replace("}", ",\"sessionId\":\"" + id + "\"}");
+        var mvc = mvc();
+        mvc.perform(post("/ai/investigations").contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/ai/investigations/sessions/{sessionId}", id)
+                        .param("paymentId", id).principal(() -> "alice"))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void onlyAuthenticatedFollowUpsReceiveThePreviousAnswer() throws Exception {
+        var service = mock(InvestigatePayment.class);
+        var id = UUID.randomUUID().toString();
+        var body = request(id).replace("}", ",\"sessionId\":\"" + id + "\"}");
+        var result = new InvestigationResult(id, id, Payment.PaymentStatus.AUTHORIZED,
+                Assessment.INSUFFICIENT_EVIDENCE, "Unknown.", List.of(), List.of(), List.of(), List.of());
+        when(service.execute(any(), any())).thenReturn(result);
+        beanFactory.addBean("investigatePayment", service);
+        var mvc = mvc();
+        for (String user : List.of("alice", "alice", "bob")) {
+            mvc.perform(post("/ai/investigations").principal(() -> user)
+                            .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isOk());
+        }
+        var order = org.mockito.Mockito.inOrder(service);
+        order.verify(service).execute(any(), org.mockito.ArgumentMatchers.eq(List.of()));
+        order.verify(service).execute(any(), org.mockito.ArgumentMatchers.eq(List.of(
+                new org.kata.payment.domain.usecase.investigation.InvestigationContext.Turn(
+                        "Why is this payment pending?", "Unknown."))));
+        order.verify(service).execute(any(), org.mockito.ArgumentMatchers.eq(List.of()));
+    }
+
     private void assertError(RuntimeException exception, int statusCode, String message) throws Exception {
         var investigatePayment = mock(InvestigatePayment.class);
         when(investigatePayment.execute(any())).thenThrow(exception);

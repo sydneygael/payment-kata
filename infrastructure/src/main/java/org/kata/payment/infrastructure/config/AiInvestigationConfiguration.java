@@ -8,6 +8,9 @@ import org.kata.payment.domain.usecase.investigation.InvestigationUnavailable;
 import org.kata.payment.domain.usecase.investigation.RunbookSearch;
 import org.kata.payment.infrastructure.adapter.out.ai.LexicalRunbookSearch;
 import org.kata.payment.infrastructure.adapter.out.ai.RunbookCorpus;
+import org.kata.payment.infrastructure.adapter.out.ai.SyntheticHistory;
+import org.kata.payment.infrastructure.adapter.out.ai.PgRunbooks;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.kata.payment.infrastructure.adapter.out.ai.SpringAiInvestigationModel;
 import org.kata.payment.infrastructure.adapter.out.ai.VectorStoreRunbookSearch;
 import org.slf4j.Logger;
@@ -63,13 +66,30 @@ public class AiInvestigationConfiguration {
     }
 
     @Bean
+    @ConditionalOnProperty(name = "app.ai.rag.mode", havingValue = "pgvector")
+    public PgRunbooks pgRunbooks(RunbookCorpus corpus, EmbeddingModel embeddings,
+                                  @Value("${app.ai.rag.jdbc-url}") String url,
+                                  @Value("${app.ai.rag.password}") String password,
+                                  @Value("${spring.ai.ollama.embedding.options.model:nomic-embed-text}") String model,
+                                  @Value("${app.ai.rag.top-k:4}") int topK) {
+        return new PgRunbooks(corpus, embeddings, new DriverManagerDataSource(url, "runbooks", password), model, topK);
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "app.ai.rag.reindex", havingValue = "true")
+    public ApplicationRunner reindexRunbooks(PgRunbooks runbooks) {
+        return args -> runbooks.reindex();
+    }
+
+    @Bean
     public InvestigatePayment investigatePayment(ReadPayment readPayment,
                                                  ObjectProvider<InvestigationModel> investigationModel,
                                                  RunbookSearch runbookSearch,
+                                                 @Value("${app.ai.synthetic-payment-id:}") String syntheticPaymentId,
                                                  @Value("${app.ai.request-timeout:20s}") Duration requestTimeout) {
         return new InvestigatePayment(readPayment, investigationModel.getIfAvailable(() -> context -> {
             throw new InvestigationUnavailable();
-        }), runbookSearch, requestTimeout);
+        }), runbookSearch, requestTimeout, SyntheticHistory.demo(syntheticPaymentId));
     }
 
     @Bean(destroyMethod = "close")
@@ -77,7 +97,7 @@ public class AiInvestigationConfiguration {
     public InvestigationModel investigationModel(
             ChatClient.Builder chatClientBuilder,
             ObjectMapper objectMapper,
-            @Value("classpath:prompts/investigation-system-v1.st") Resource systemPrompt,
+            @Value("classpath:prompts/investigation-system-v2.st") Resource systemPrompt,
             MeterRegistry meterRegistry,
             @Value("${app.ai.max-concurrency:2}") int maxConcurrency,
             @Value("${app.ai.max-tool-calls:5}") int maxToolCalls) {

@@ -23,9 +23,19 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.Principal;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Locale;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/ai/investigations")
@@ -36,6 +46,10 @@ public class InvestigationController {
 
     private final ObjectProvider<InvestigatePayment> investigatePaymentProvider;
     private final MeterRegistry meterRegistry;
+    private final ChatSessions sessions = new ChatSessions(Clock.systemUTC(), Duration.ofMinutes(15));
+
+    @Value("${app.ai.session-token:${AI_SESSION_TOKEN:}}")
+    private String sessionToken = "";
 
     public InvestigationController(ObjectProvider<InvestigatePayment> investigatePaymentProvider,
                                    ObjectProvider<MeterRegistry> meterRegistryProvider) {
@@ -45,11 +59,17 @@ public class InvestigationController {
 
     @PostMapping
     @Operation(summary = "Investigate a payment using verified read-only evidence")
-    public ResponseEntity<InvestigationResponse> investigate(@RequestBody InvestigationRequestDto request) {
+    public ResponseEntity<InvestigationResponse> investigate(@RequestBody InvestigationRequestDto request,
+            Principal principal, @RequestHeader(value = "Authorization", required = false) String authorization) {
         var started = System.nanoTime();
         var outcome = "error";
         try {
-            var result = execute(request);
+            var caller = caller(principal, authorization);
+            if (request != null && request.sessionId() != null && caller == null) {
+                outcome = "unauthorized";
+                return ResponseEntity.status(401).build();
+            }
+            var result = execute(request, caller);
             outcome = result.assessment().name().toLowerCase(Locale.ROOT);
             LOGGER.info("Investigation completed investigationId={} outcome={} sources={}", result.investigationId(),
                     outcome, result.citations().stream().map(Citation::sourceId).toList());
@@ -64,7 +84,43 @@ public class InvestigationController {
         }
     }
 
-    private InvestigationResult execute(InvestigationRequestDto request) {
+    @DeleteMapping("/sessions/{sessionId}")
+    public ResponseEntity<Void> reset(@PathVariable("sessionId") String sessionId,
+            @RequestParam("paymentId") String paymentId, Principal principal,
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        var caller = caller(principal, authorization);
+        if (caller == null) {
+            return ResponseEntity.status(401).build();
+        }
+        sessions.reset(caller, parseId(sessionId), paymentId);
+        return ResponseEntity.noContent().build();
+    }
+
+    private String caller(Principal principal, String authorization) {
+        if (principal != null) {
+            return "principal:" + principal.getName();
+        }
+        if (sessionToken.length() >= 32 && authorization != null && MessageDigest.isEqual(
+                ("Bearer " + sessionToken).getBytes(StandardCharsets.UTF_8),
+                authorization.getBytes(StandardCharsets.UTF_8))) {
+            return "local";
+        }
+        return null;
+    }
+
+    private static UUID parseId(String value) {
+        try {
+            var id = UUID.fromString(value);
+            if (id.toString().equalsIgnoreCase(value)) {
+                return id;
+            }
+        } catch (IllegalArgumentException ignored) {
+            // Use the same error for all malformed identifiers.
+        }
+        throw new InvalidInvestigationRequest();
+    }
+
+    private InvestigationResult execute(InvestigationRequestDto request, String caller) {
         if (request == null) {
             throw new InvalidInvestigationRequest();
         }
@@ -73,7 +129,11 @@ public class InvestigationController {
         if (investigatePayment == null) {
             throw new InvestigationUnavailable();
         }
-        return investigatePayment.execute(investigationRequest);
+        if (request.sessionId() == null) {
+            return investigatePayment.execute(investigationRequest);
+        }
+        return sessions.run(caller, parseId(request.sessionId()), investigationRequest,
+                turns -> investigatePayment.execute(investigationRequest, turns));
     }
 
     private static String outcomeOf(RuntimeException exception) {

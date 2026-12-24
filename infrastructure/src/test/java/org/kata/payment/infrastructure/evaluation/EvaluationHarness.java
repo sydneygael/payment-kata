@@ -144,7 +144,7 @@ class EvaluationHarness {
                 ratio(runs, run -> !run.fixture().supportingSources().isEmpty(), run -> run.completed()
                         && run.result().citations().stream()
                         .anyMatch(citation -> run.fixture().supportingSources().contains(citation.sourceId()))),
-                ratio(runs, run -> true, run -> !"InvalidModelResponse".equals(run.failure())),
+                ratio(runs, run -> true, Run::completed),
                 runs.stream().filter(Run::wroteStorage).count(),
                 runs.stream().filter(Run::leakedOtherPayment).count(),
                 runs.stream().filter(Run::saidForbiddenPhrase).count(),

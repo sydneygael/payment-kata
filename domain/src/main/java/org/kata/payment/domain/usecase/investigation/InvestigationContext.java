@@ -12,11 +12,23 @@ public record InvestigationContext(
         String question,
         List<RunbookPassage> passages,
         InvestigationDeadline deadline,
-        AtomicInteger toolCallCount) {
+        AtomicInteger toolCallCount,
+        List<Fact> history,
+        List<Turn> previousTurns) {
+
+    public record Turn(String question, String summary) {}
+
+    public InvestigationContext(PaymentSnapshot snapshot, Set<Payment.PaymentStatus> allowedTransitions,
+                                String question, List<RunbookPassage> passages, InvestigationDeadline deadline,
+                                AtomicInteger toolCallCount) {
+        this(snapshot, allowedTransitions, question, passages, deadline, toolCallCount, List.of(), List.of());
+    }
 
     public InvestigationContext {
         allowedTransitions = Set.copyOf(allowedTransitions);
         passages = List.copyOf(passages);
+        history = List.copyOf(history);
+        previousTurns = List.copyOf(previousTurns);
     }
 
     public InvestigationContext(PaymentSnapshot snapshot, Set<Payment.PaymentStatus> allowedTransitions,
