@@ -27,8 +27,17 @@ public class PaymentJpaAdapter implements PaymentRepository {
 
     @Override
     public Optional<Payment> findById(PaymentId paymentId) {
-        return jpaRepository.findById(Long.valueOf(paymentId.id()))
+        return toEntityId(paymentId)
+                .flatMap(jpaRepository::findById)
                 .map(mapper::toDomain);
+    }
+
+    private static Optional<Long> toEntityId(PaymentId paymentId) {
+        try {
+            return Optional.of(Long.valueOf(paymentId.id()));
+        } catch (NumberFormatException exception) {
+            return Optional.empty();
+        }
     }
 
     @Override

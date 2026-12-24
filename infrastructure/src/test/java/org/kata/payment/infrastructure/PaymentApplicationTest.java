@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import org.kata.payment.infrastructure.adapter.in.rest.dto.PaymentResponse;
 import org.springframework.batch.core.repository.JobRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -37,6 +38,49 @@ class PaymentApplicationTest {
         mvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));
+    }
+
+    @Test
+    void keepsAiDisabledByDefaultAndPaymentApiAvailable(@Autowired Environment environment) throws Exception {
+        assertThat(environment.getProperty("app.ai.enabled")).isEqualTo("false");
+        assertThat(environment.getProperty("spring.ai.model.chat")).isEqualTo("none");
+        assertThat(environment.getProperty("spring.ai.model.embedding")).isEqualTo("none");
+
+        mvc.perform(post("/ai/investigations").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"paymentId\":\"" + java.util.UUID.randomUUID()
+                                + "\",\"question\":\"Why is this payment pending?\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message").value("AI investigations are unavailable."));
+        mvc.perform(get("/payments")).andExpect(status().isOk());
+    }
+
+    @Test
+    void linksTechnicalGuideFromOpenApi() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.externalDocs.url").value("/docs/index.html"));
+    }
+
+    @Test
+    void documentsSpringAiAndItsVerificationStrategy() throws Exception {
+        mvc.perform(get("/docs/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("ChatClient")))
+                .andExpect(content().string(containsString("@Tool")))
+                .andExpect(content().string(containsString("VectorStore")))
+                .andExpect(content().string(containsString("SpringAiInvestigationModelTest")))
+                .andExpect(content().string(containsString("assistant.feature")))
+                .andExpect(content().string(containsString(":infrastructure:aiEval")));
+    }
+
+    @Test
+    void servesTechnicalGuideWithApiReference() throws Exception {
+        mvc.perform(get("/docs/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                .andExpect(content().string(containsString("../swagger-ui/index.html")))
+                .andExpect(content().string(containsString("PUT /payments/{id}")))
+                .andExpect(content().string(containsString("POST /ai/investigations")));
     }
 
     @Test

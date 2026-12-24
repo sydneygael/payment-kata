@@ -42,6 +42,13 @@ class PaymentJpaAdapterTest {
         assertThat(found.get().getPaymentType()).isEqualTo(payment.getPaymentType());
     }
 
+    @Test
+    void identifierThatJpaCannotHaveAssignedIsNotFound() {
+        var adapter = new PaymentJpaAdapter(jpaRepository, mapper);
+
+        assertThat(adapter.findById(new PaymentId())).isEmpty();
+    }
+
     private Payment createTestPayment() {
         return Payment.builder()
                 .id(new PaymentId())
