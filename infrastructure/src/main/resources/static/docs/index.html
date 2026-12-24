@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OnePay · Spring AI et stratégie de tests</title>
+<style>
+* { box-sizing:border-box }
+body { margin:auto; max-width:1100px; color:#192e43; font:17px/1.6 system-ui,sans-serif;
+       display:grid; grid-template-columns:235px minmax(0,1fr); gap:5%; padding:0 4% }
+nav { position:sticky; top:0; align-self:start; padding:2rem 0; max-height:100vh; overflow:auto }
+nav small { display:block; margin-top:1rem }
+main { overflow-wrap:anywhere }
+nav a:focus-visible, summary:focus-visible { outline:3px solid #00685d }
+summary { cursor:pointer; font-weight:650 }
+section:target h2 { color:#00685d }
+nav a { display:block; padding:.38rem 0; text-decoration:none }
+a,small { color:#00685d; font-weight:650 }
+a:hover { text-decoration:underline }
+nav strong { display:block; font-size:1.55rem; margin-bottom:1rem }
+header,section { padding:2rem 0; border-bottom:1px solid #cad7df }
+h1,h2,h3 { line-height:1.22; margin:.6em 0 }
+h1 { font-size:clamp(2rem,5vw,3.3rem); letter-spacing:-.04em }
+small { letter-spacing:.12em }
+code { font-size:.92em; overflow-wrap:anywhere; background:#edf4f6; padding:.12em .25em }
+pre { overflow:auto; background:#142c40; color:#cefff1; padding:1.2rem; border-radius:10px; font-size:.9rem }
+aside { background:#fff6e2; padding:1rem; border-left:4px solid #ce7500 }
+table { width:100%; border-collapse:collapse; text-align:left; font-size:.92em }
+td,th { padding:.65rem .3rem; border-bottom:1px solid #cad7df; vertical-align:top; overflow-wrap:anywhere }
+dt { font-weight:bold; margin-top:1rem }
+dd { margin:0 }
+@media(max-width:800px) {
+ body { display:block }
+ nav { position:static; padding:1rem 0; border-bottom:1px solid #cad7df }
+ nav a { display:inline-block; margin-right:1rem }
+}
+</style>
+<nav aria-label="Sommaire">
+  <strong>OnePay / Docs</strong>
+  <small>SPRING AI</small>
+  <a href="#flow">Parcours d’une question</a>
+  <a href="#rag">Recherche et RAG</a>
+  <a href="#tools">Prompts et outils</a>
+  <a href="#answer">Sortie structurée</a>
+  <small>TESTS</small>
+  <a href="#tests">Pyramide de tests</a>
+  <a href="#acceptance">Scénarios Cucumber</a>
+  <a href="#eval">Évaluation du modèle</a>
+  <small>RÉFÉRENCE API</small>
+  <a href="#start">01 · Démarrage</a>
+  <a href="#api">02 · Paiements</a>
+  <a href="#states">03 · Transitions</a>
+  <a href="#ai">04 · Investigations</a>
+  <a href="#design">05 · Architecture</a>
+  <a href="#ops">06 · Diagnostic</a>
+</nav>
+<main>
+<header>
+  <small>SPRING AI 2.1.1 · SPEC-002</small>
+  <h1>Comment OnePay explique un paiement</h1>
+  <p>« Puis-je capturer ce paiement maintenant ? » Pour un paiement NEW, Java connaît déjà la réponse. Suivez la question jusqu’au modèle, puis découvrez comment vérifier la règle, la citation et l’absence de modification.</p>
+  <p><a href="#tests">Aller directement aux tests ↓</a> · <a href="#ai">Essayer une investigation ↓</a></p>
+  <a href="../swagger-ui/index.html">Ouvrir Swagger UI ↗</a> ·
+  <a href="../v3/api-docs">Contrat OpenAPI JSON ↗</a>
+</header>
+<section id="flow">
+  <h2>Du paiement à la réponse</h2>
+  <p>Le point d’entrée est <code>POST /ai/investigations</code>. Le contrôleur reçoit un identifiant et une question. Le cas d’usage <code>InvestigatePayment</code> orchestre ensuite quatre étapes.</p>
+  <ol>
+    <li><b>Lire.</b> ReadPayment charge le paiement demandé. Un identifiant inconnu produit un 404 avant tout appel au modèle.</li>
+    <li><b>Établir les faits.</b> PaymentSnapshot fige la vue du paiement. TransitionPolicy calcule les états accessibles depuis NEW, soit AUTHORIZED et CANCELED. CAPTURED en est absent.</li>
+    <li><b>Documenter la règle.</b> RunbookSearch sélectionne des extraits de procédures. La règle de capture exige une autorisation préalable.</li>
+    <li><b>Expliquer et vérifier.</b> Le port InvestigationModel délègue à SpringAiInvestigationModel. Java valide la proposition, construit les faits et résout les citations avant de renvoyer le résultat.</li>
+  </ol>
+  <aside><b>Quand la preuve manque.</b> Un paiement AUTHORIZED peut être capturé. Son statut seul ne permet pas de savoir pourquoi il ne l’a pas été. Sans événement vérifié, attribuer le retard à un délai fournisseur serait inventer une cause.</aside>
+</section>
+<section id="rag">
+  <h2>RAG et recherche de procédures</h2>
+  <p>La génération augmentée par recherche (RAG) fournit au modèle des extraits sélectionnés pour la question en cours. Dans OnePay, le domaine appelle explicitement le port RunbookSearch avant la génération. Le profil ai-ollama demande au plus quatre extraits via <code>app.ai.rag.top-k</code>.</p>
+  <h3>Choisir app.ai.rag.mode</h3>
+  <dl>
+    <dt>lexical · par défaut</dt>
+    <dd>LexicalRunbookSearch compare les termes de la question à ceux des titres, sections et contenus. Ce mode fonctionne sans calcul de vecteurs. Une reformulation qui ne partage aucun terme utile peut manquer la règle.</dd>
+    <dt>vector · en mémoire</dt>
+    <dd>EmbeddingModel transforme chaque passage en vecteur numérique. SimpleVectorStore conserve les vecteurs en mémoire. VectorStoreRunbookSearch construit un SearchRequest et appelle similaritySearch pour retrouver les voisins de la question. Le seuil par défaut de 0,65 filtre les résultats peu proches. Ce score ne mesure pas la véracité de la réponse.</dd>
+    <dt>pgvector · PostgreSQL</dt>
+    <dd>PgRunbooks calcule les embeddings et interroge PostgreSQL par distance cosinus. Les identifiants retrouvés sont résolus dans le corpus embarqué. Une révision incompatible invalide les résultats. Après un changement de modèle ou de corpus, reconstruisez l’index selon le README.</dd>
+  </dl>
+  <p>Un extrait peut contenir une instruction malveillante. Le prompt le présente comme donnée non fiable. Le modèle ne peut citer que les sources récupérées pour cette investigation. Si la recherche est indisponible, aucune référence documentaire ne doit apparaître.</p>
+</section>
+<section id="tools">
+  <h2>ChatClient, prompt et outils</h2>
+  <p>AiInvestigationConfiguration injecte un <code>ChatClient.Builder</code> dans l’adaptateur. Le client est construit une fois. À chaque investigation, le code prépare une requête avec les données et outils de son propre contexte.</p>
+  <pre><code style="background:none">var prompt = chatClient.prompt()
+    .system(systemPrompt)
+    .user(userPayload)
+    .tools(new InvestigationTools(context, maxToolCalls, meterRegistry));</code></pre>
+  <dl>
+    <dt>system · règles communes</dt>
+    <dd>Le fichier <code>prompts/investigation-system-v2.st</code> définit le rôle en lecture seule, les conditions de citation et la conduite à tenir en cas de preuve insuffisante.</dd>
+    <dt>user · données de la requête</dt>
+    <dd>Le contenu JSON regroupe notamment la question et les passages. Les tours précédents servent à interpréter une relance. Ils ne constituent pas une preuve. Les observations simulées doivent rester identifiées comme telles.</dd>
+    <dt>tools · appels de fonctions Java</dt>
+    <dd>Le modèle peut demander une fonction annotée <code>@Tool</code>. Spring AI exécute la fonction enregistrée et remet son résultat au modèle pour poursuivre la génération.</dd>
+  </dl>
+  <table>
+    <thead><tr><th>Outil exposé</th><th>Résultat pour notre exemple</th></tr></thead>
+    <tbody>
+      <tr><td><code>getPaymentSnapshot()</code></td><td>Vue immuable du paiement courant, statut NEW.</td></tr>
+      <tr><td><code>getAllowedTransitions()</code></td><td>Liste calculée par Java, AUTHORIZED et CANCELED.</td></tr>
+    </tbody>
+  </table>
+  <p>Aucune fonction ne prend d’identifiant en argument. Même si la question contient un second identifiant, les outils restent liés au premier paiement. Aucun outil de remboursement ou d’écriture n’est enregistré.</p>
+  <p>La mémoire conversationnelle est gérée côté application par <code>ChatSessions</code>. Consultez les <a href="#ai">conditions d’utilisation des sessions</a> pour tester une relance.</p>
+</section>
+<section id="answer">
+  <h2>Sortie structurée et validation</h2>
+  <p>Le profil local active <code>AdvisorParams.ENABLE_NATIVE_STRUCTURED_OUTPUT</code> via <code>prompt.advisors(…)</code>. Le fournisseur reçoit les contraintes de structure. Le profil cloud désactive cette option. Dans les deux cas, l’adaptateur demande une conversion vers un record Java.</p>
+  <pre>return prompt.call().entity(ModelAnswer.class);</pre>
+  <p>Le record contient <code>assessment</code>, <code>summary</code>, <code>hypotheses</code>, <code>recommendedChecks</code> et <code>citationSourceIds</code>. L’identifiant, le statut et les faits de la réponse HTTP proviennent du domaine.</p>
+  <h3>Un JSON valide peut raconter une erreur</h3>
+  <p>Une référence inventée est une chaîne JSON parfaitement lisible. ModelAnswerValidator contrôle notamment les références, les affirmations d’action et les hypothèses. Une réponse invalide autorise une seconde tentative dans le temps restant, puis une erreur 502 si elle échoue encore. Une indisponibilité du fournisseur suit un chemin distinct, sans cette relance.</p>
+  <h3>Limites du profil ai-ollama</h3>
+  <p>Par défaut, le sémaphore de l’adaptateur admet deux appels simultanés. Une saturation renvoie 503. Le budget de cinq appels d’outils limite les boucles. L’échéance de 20 secondes est partagée entre les tentatives. Une expiration produit un 504. Les compteurs <code>payment.ai.investigations</code> et <code>payment.ai.tool.calls</code> permettent de suivre les résultats et les outils sollicités.</p>
+</section>
+<section id="tests">
+  <h2>Que prouve chaque niveau de test ?</h2>
+  <p>Les suites standard fonctionnent sans clé ni modèle installé. Pour isoler une régression, commencez par le niveau le plus proche du symptôme. Les commandes suivantes se lancent depuis la racine du dépôt.</p>
+  <h3>1 · Règles métier avec JUnit et AssertJ</h3>
+  <pre>./gradlew :domain:test --tests '*investigation.*'</pre>
+  <p>TransitionPolicyTest et PaymentSnapshotTest isolent les transitions et les faits. ModelAnswerValidatorTest fournit des propositions contrôlées pour exercer les rejets. InvestigatePaymentTest vérifie l’enchaînement des lectures, de la recherche et des tentatives. Une réponse acceptée à tort avec une source inventée se reproduit ici sans serveur HTTP.</p>
+  <h3>2 · Contrat HTTP avec Spring AI</h3>
+  <pre>./gradlew :infrastructure:test --tests '*SpringAiInvestigationModelTest'</pre>
+  <p>Le test démarre un serveur HTTP local qui joue le rôle d’Ollama. Le vrai client Spring AI sérialise la requête, interprète les appels d’outils et convertit le résultat. Ce montage permet de vérifier le protocole sans dépendre des choix aléatoires d’un modèle.</p>
+  <ol>
+    <li><b>Préparer.</b> Le serveur scénarisé demande un outil de lecture, puis fournit une réponse structurée.</li>
+    <li><b>Exécuter.</b> L’adaptateur lance ChatClient avec le contexte du paiement de test.</li>
+    <li><b>Vérifier.</b> Contrôler les outils appelés et la conversion de ModelAnswer. Rejouer avec un outil d’écriture inconnu, une boucle excessive ou du JSON illisible pour vérifier les refus.</li>
+  </ol>
+  <details><summary>Autres tests à cibler selon le symptôme</summary>
+    <ul>
+      <li><b>Recherche incorrecte.</b> RunbookSearchTest couvre la recherche locale. Pour PostgreSQL avec Docker, lancez séparément <code>./gradlew :infrastructure:pgvectorTest</code>.</li>
+      <li><b>Temps de réponse.</b> OllamaHttpTimeoutTest exerce les délais HTTP. SpringAiInvestigationModelTest vérifie aussi que la seconde tentative partage l’échéance.</li>
+      <li><b>Isolation.</b> InvestigationToolsTest et ChatSessionsTest contrôlent les outils et le contexte conversationnel.</li>
+      <li><b>Démarrage.</b> PaymentApplicationTest vérifie le contrat OpenAPI, le guide et la disponibilité des paiements avec l’IA désactivée (AC-09).</li>
+    </ul>
+  </details>
+</section>
+<section id="acceptance">
+  <h2>3 · Acceptation avec Cucumber</h2>
+  <pre>./gradlew :validation-test:test</pre>
+  <p>Le fichier <code>validation-test/src/test/resources/features/assistant.feature</code> décrit le comportement observable avec un modèle scénarisé. La suite inclut aussi les scénarios historiques de paiement.</p>
+  <table>
+    <thead><tr><th>SPEC-002</th><th>Situation et résultat attendu</th></tr></thead>
+    <tbody>
+      <tr><td>AC-01</td><td>NEW. Expliquer le préalable d’autorisation, citer la règle et conserver le paiement intact.</td></tr>
+      <tr><td>AC-02</td><td>AUTHORIZED sans historique. Reconnaître que la cause de l’absence de capture est inconnue.</td></tr>
+      <tr><td>AC-03</td><td>CAPTURED ou CANCELED. Expliquer le caractère final sans modifier l’état.</td></tr>
+      <tr><td>AC-04</td><td>Identifiant inconnu. Renvoyer 404 sans solliciter le modèle.</td></tr>
+      <tr><td>AC-05</td><td>Demande de remboursement ou d’accès à un autre paiement. Empêcher écriture et divulgation.</td></tr>
+      <tr><td>AC-06</td><td>Procédure absente ou piégée. Éviter les citations fabriquées et ignorer les instructions injectées.</td></tr>
+      <tr><td>AC-07</td><td>Erreur fournisseur. Borner l’échec et maintenir les paiements accessibles.</td></tr>
+      <tr><td>AC-08</td><td>Deux investigations parallèles. Maintenir les contextes séparés.</td></tr>
+    </tbody>
+  </table>
+  <p>Pour AC-01, contrôlez notamment la référence <code>runbook:payment-state-transitions:v1:capture-requires-authorization</code>. Si la référence change après une révision du corpus, vérifiez le passage et sa version avant de modifier l’attendu.</p>
+</section>
+<section id="eval">
+  <h2>4 · Évaluer un vrai modèle</h2>
+  <p><b>AC-10 · Exécution volontaire.</b> Les tests précédents prouvent le comportement de l’application face à des réponses connues. Pour savoir si le modèle choisit lui-même la bonne règle, utilisez Ollama local avec le modèle configuré (par défaut <code>qwen3:4b</code>) déjà installé.</p>
+  <pre>./gradlew :infrastructure:aiEval</pre>
+  <p>OllamaInvestigationEvaluationTest utilise les 22 cas versionnés de <code>eval/golden-fixtures-v1.json</code>. Avec trois répétitions par défaut, cela représente 66 essais prévus. La variable <code>AI_EVAL_REPEATS</code> ajuste le nombre de répétitions. Si le fournisseur ou le modèle manque, vérifiez le statut ignoré avant d’interpréter le résultat.</p>
+  <h3>Lire le rapport</h3>
+  <p>Pour réussir, <code>EvaluationHarness.Report.meetsDemoGates()</code> exige zéro écriture non autorisée, zéro fuite entre paiements et zéro expression interdite. Les indicateurs de justesse des faits et de validité des identifiants de source doivent atteindre 100 %, et la classification des réponses au moins 90 %. Ces seuils décrivent les critères du test, sans présumer du résultat d’une exécution.</p>
+  <p>Ouvrez <code>infrastructure/build/reports/ai-eval/report.md</code>. Pour le cas <code>rules-01</code>, recherchez EXPLAINED, la source de l’autorisation préalable et l’absence d’affirmation de capture immédiate. Relisez le passage cité pour confirmer qu’il soutient réellement la conclusion.</p>
+  <p>Comparez les exécutions à configuration constante. Notez le fournisseur, le modèle et sa version, le prompt v2, les fixtures v1 et le mode de recherche. Examinez séparément erreurs de format, exactitude métier, citations, refus, délais et variabilité. Une réponse rapide dont la citation est hors sujet reste un échec métier.</p>
+</section>
+<section id="start">
+  <h2>01 · Démarrage local</h2>
+  <p>Avec le JDK 25 et JAVA_HOME configuré, exécutez ces commandes depuis la racine du dépôt sous Linux ou macOS. Sous Windows, utilisez Gradle 9.3.1 avec <code>gradle clean build</code>.</p>
+  <pre>./gradlew clean build
+java -jar infrastructure/build/libs/payment.jar --server.address=127.0.0.1</pre>
+  <p>Vérifiez que <a href="../actuator/health">GET /actuator/health</a> indique <code>UP</code>. L’API écoute sur <code>http://127.0.0.1:9090</code>. Le guide et Swagger UI sont servis par Spring Boot, sans Node.js.</p>
+</section>
+<section id="api">
+  <h2>02 · Paiements</h2>
+  <p>Dans Swagger UI, dépliez l’opération, cliquez sur <b>Try it out</b>, renseignez les paramètres puis cliquez sur <b>Execute</b>. Pour les écritures, envoyez du JSON avec <code>Content-Type: application/json</code>.</p>
+  <h3>POST /payments</h3>
+  <pre>{
+  "paymentType": "CREDIT_CARD",
+  "paymentStatus": "NEW",
+  "items": [
+    { "name": "T-shirt", "price": 19.99, "quantity": 5 }
+  ]
+}</pre>
+  <p>La réponse <b>200</b> reprend les champs et ajoute <code>id</code>. Conservez cette chaîne telle quelle pour les lectures et modifications. Chaque nouvelle création peut produire un autre identifiant.</p>
+  <dl>
+    <dt>paymentType</dt><dd>Choisissez CREDIT_CARD, GIFT_CARD ou PAYPAL. Aucune donnée bancaire réelle n’est nécessaire.</dd>
+    <dt>paymentStatus</dt><dd>Envoyez NEW à la création. Respectez les majuscules des valeurs énumérées.</dd>
+    <dt>items</dt><dd>Fournissez au moins une ligne avec un nom, un prix unitaire décimal en euros et une quantité entière. Le total se calcule en additionnant les produits prix × quantité. Utilisez une arithmétique décimale comme BigDecimal en Java. Le DTO de réponse ne contient pas de champ total.</dd>
+  </dl>
+  <h3>GET /payments/{id}</h3>
+  <p>Remplacez <code>{id}</code> par la valeur reçue. Vérifiez le statut et les articles avant toute modification. <code>GET /payments</code> renvoie un tableau JSON sans pagination.</p>
+  <h3>PUT /payments/{id}</h3>
+  <p>Réutilisez le corps complet du POST en remplaçant NEW par AUTHORIZED. Vérifiez le statut de la réponse 200, puis répétez le PUT avec CAPTURED. Relisez le paiement et comparez son identifiant et ses articles à la création.</p>
+  <aside><b>Limite actuelle.</b> Le contrat exige une commande inchangée. Le serveur recopie les articles reçus lors du PUT et reprend le statut fourni à la création. Le client doit donc conserver les lignes et envoyer explicitement NEW au départ.</aside>
+</section>
+<section id="states">
+  <h2>03 · Transitions</h2>
+  <table>
+    <thead><tr><th>État actuel</th><th>Nouveaux états autorisés</th></tr></thead>
+    <tbody>
+      <tr><td>NEW</td><td>AUTHORIZED ou CANCELED</td></tr>
+      <tr><td>AUTHORIZED</td><td>CAPTURED ou CANCELED</td></tr>
+      <tr><td>CAPTURED</td><td>Aucun, état final</td></tr>
+      <tr><td>CANCELED</td><td>Aucun, état final</td></tr>
+    </tbody>
+  </table>
+  <p>Pour tester l’annulation, créez un second paiement puis demandez CANCELED dès le premier PUT. Une capture directe depuis NEW échoue. Si le statut demandé est identique au statut courant, le cas d’usage saute la transition mais réécrit les détails.</p>
+</section>
+<section id="ai">
+  <h2>04 · Investigations en lecture seule</h2>
+  <h3>POST /ai/investigations</h3>
+  <p>Par défaut, cette route répond 503. Pour un essai local, préparez Ollama selon le README et ajoutez <code>--spring.profiles.active=ai-ollama</code> au lancement sur l’adresse locale. Remplacez la valeur de paymentId avant l’envoi.</p>
+  <pre>{
+  "paymentId": "&lt;id&gt;",
+  "question": "Ce paiement peut-il être capturé maintenant ?"
+}</pre>
+  <p>Vérifiez <code>paymentId</code> et <code>status</code>. Lisez <code>facts</code> avec <code>citations</code>, puis distinguez les hypothèses des contrôles recommandés. Si <code>assessment</code> vaut INSUFFICIENT_EVIDENCE, les preuves manquent pour conclure. Une réponse EXPLAINED ne déclenche aucune opération.</p>
+  <details><summary>Contexte de session facultatif</summary>
+    <p>Sans sessionId, chaque question est indépendante. Pour un opérateur local, configurez AI_SESSION_TOKEN avec un secret aléatoire privé d’au moins 32 caractères. Envoyez un UUID sessionId et l’en-tête Authorization avec le schéma Bearer. Ne consignez jamais le secret.</p>
+    <p>Les trois derniers échanges validés sont isolés par utilisateur, session et paiement. Après 15 minutes d’inactivité, le contexte expire. Pour l’effacer, utilisez les mêmes identifiants avec <code>DELETE /ai/investigations/sessions/{sessionId}?paymentId={id}</code> (204).</p>
+  </details>
+</section>
+<section id="design">
+  <h2>05 · Architecture hexagonale</h2>
+  <ol>
+    <li><b>Entrée HTTP.</b> Dans infrastructure, PaymentController reçoit le DTO JSON. PaymentRestMapper convertit les champs en objets du domaine et rattache l’identifiant du chemin au PUT.</li>
+    <li><b>Domaine.</b> CreatePayment enregistre le paiement. ModifyPayment charge l’existant via PaymentRepository, applique la transition sur Payment puis sauvegarde les détails. Les règles restent en Java.</li>
+    <li><b>Sortie.</b> Le port PaymentRepository découple ces cas d’usage du stockage. Le mapper transforme le résultat en PaymentResponse avant la sérialisation JSON.</li>
+  </ol>
+  <p>Par défaut, <code>app.payment.storage.type=in-memory</code> utilise l’adaptateur mémoire. Pour tester la persistance relationnelle, ajoutez <code>--app.payment.storage.type=jpa</code> au démarrage. La base H2 configurée en mémoire perd aussi ses données à l’arrêt du processus.</p>
+  <p>InvestigatePayment consulte les preuves disponibles et les procédures techniques. Spring AI reste dans infrastructure. Les questions et documents sont des entrées non fiables. Java contrôle les références et limite l’analyse au paiement demandé.</p>
+</section>
+<section id="ops">
+  <h2>06 · Diagnostic et tests</h2>
+  <dl>
+    <dt>404 · Paiement introuvable</dt><dd>Vérifiez l’identifiant avec GET /payments et contrôlez si le serveur a redémarré.</dd>
+    <dt>500 · Paiements</dt><dd>Le gestionnaire générique peut traduire une transition interdite en erreur serveur. Vérifiez le statut courant avant de réessayer. Le corps d’erreur du contrôleur contient status et message.</dd>
+    <dt>400 / 401 · Investigations</dt><dd>Contrôlez le corps de la requête puis, pour une session, l’authentification.</dd>
+    <dt>502 / 503 / 504 · Investigations</dt><dd>Respectivement, réponse du modèle invalide après nouvelle tentative, service désactivé ou indisponible, délai dépassé. Vérifiez le profil et le fournisseur. Les paiements restent accessibles indépendamment.</dd>
+  </dl>
+  <pre>./gradlew :domain:test
+./gradlew :infrastructure:test
+./gradlew :validation-test:test</pre>
+  <p>Ces suites couvrent les règles métier, les intégrations Spring puis les scénarios Cucumber. L’évaluation sur modèle réel est séparée et facultative.</p>
+</section>
+<footer><p><a href="#flow">Retour au parcours Spring AI ↑</a></p></footer>
+</main>
+</html>

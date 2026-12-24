@@ -62,6 +62,8 @@ The default server uses virtual threads and an in-memory payment repository. To 
 
 Check [health](http://127.0.0.1:9090/actuator/health), [OpenAPI](http://127.0.0.1:9090/v3/api-docs) and [Swagger UI](http://127.0.0.1:9090/swagger-ui/index.html).
 
+Open the [technical guide in French](http://127.0.0.1:9090/docs/index.html) directly or follow **Technical guide (FR)** in Swagger UI. The API serves it without a separate frontend build.
+
 For a separate local smoke test, start a fresh default server and run `./gradlew :perf-test:gatling` in another terminal. It sends 10 creates and 10 list requests per second for one minute to localhost:9090. Check the failed request count in `perf-test/build/gatling-results/<run>/index.html`. This simulation runs separately from CI.
 
 See the [SPEC-001 verification record](specs/001-spring-boot-migration/verification.md) for before/after results and rollback.

@@ -1,5 +1,8 @@
 package org.kata.payment.infrastructure;
 
+import io.swagger.v3.oas.annotations.ExternalDocumentation;
+import io.swagger.v3.oas.annotations.OpenAPIDefinition;
+import io.swagger.v3.oas.annotations.info.Info;
 import org.kata.payment.domain.usecase.ReadPayment;
 import org.kata.payment.infrastructure.adapter.in.mcp.PaymentMcp;
 import org.springframework.boot.SpringApplication;
@@ -14,6 +17,11 @@ import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
+@OpenAPIDefinition(
+        info = @Info(title = "OnePay API", version = "2.1",
+                description = "Technical guide (FR) · [Spring AI](/docs/index.html#flow) · "
+                        + "[Tests](/docs/index.html#tests) · [Model evaluation](/docs/index.html#eval)"),
+        externalDocs = @ExternalDocumentation(description = "Technical guide (FR)", url = "/docs/index.html"))
 @SpringBootApplication
 @ComponentScan(basePackages = {
         "org.kata.payment.infrastructure"

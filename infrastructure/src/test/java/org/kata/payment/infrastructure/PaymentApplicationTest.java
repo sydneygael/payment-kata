@@ -55,6 +55,35 @@ class PaymentApplicationTest {
     }
 
     @Test
+    void linksTechnicalGuideFromOpenApi() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.externalDocs.url").value("/docs/index.html"));
+    }
+
+    @Test
+    void documentsSpringAiAndItsVerificationStrategy() throws Exception {
+        mvc.perform(get("/docs/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("ChatClient")))
+                .andExpect(content().string(containsString("@Tool")))
+                .andExpect(content().string(containsString("VectorStore")))
+                .andExpect(content().string(containsString("SpringAiInvestigationModelTest")))
+                .andExpect(content().string(containsString("assistant.feature")))
+                .andExpect(content().string(containsString(":infrastructure:aiEval")));
+    }
+
+    @Test
+    void servesTechnicalGuideWithApiReference() throws Exception {
+        mvc.perform(get("/docs/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                .andExpect(content().string(containsString("../swagger-ui/index.html")))
+                .andExpect(content().string(containsString("PUT /payments/{id}")))
+                .andExpect(content().string(containsString("POST /ai/investigations")));
+    }
+
+    @Test
     void publishesPaymentOperations() throws Exception {
         mvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
