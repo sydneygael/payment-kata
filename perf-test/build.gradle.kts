@@ -17,3 +17,14 @@ tasks.register<JavaExec>("gatling") {
         "-rf", "${buildDir}/gatling-results"
     )
 }
+
+tasks.register<JavaExec>("gatlingAi") {
+    group = "verification"
+    description = "Run the opt-in smoke simulation of the AI investigation endpoint"
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("io.gatling.app.Gatling")
+    args = listOf(
+        "-s", "org.kata.simulation.InvestigationSimulation",
+        "-rf", "${buildDir}/gatling-results"
+    )
+}

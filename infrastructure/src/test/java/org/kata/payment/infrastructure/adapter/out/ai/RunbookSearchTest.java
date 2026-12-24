@@ -2,6 +2,9 @@ package org.kata.payment.infrastructure.adapter.out.ai;
 
 import org.junit.jupiter.api.Test;
 import org.kata.payment.domain.usecase.investigation.RunbookPassage;
+import org.kata.payment.infrastructure.config.AiInvestigationConfiguration;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.Embedding;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -16,8 +19,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 
 class RunbookSearchTest {
 
@@ -82,6 +89,30 @@ class RunbookSearchTest {
         assertEquals(2, first.size());
         assertEquals(first, second);
         assertEquals("runbook:sample:v2:capture-rules", first.getFirst().sourceId());
+    }
+
+    @Test
+    void explicitBootstrapIndexesTheCorpusBeforeTheFirstSearch() {
+        var embeddings = new CountingEmbeddingModel();
+        var corpus = RunbookCorpus.from(List.of(resource("sample.md", DOCUMENT)));
+        var search = new VectorStoreRunbookSearch(corpus, SimpleVectorStore.builder(embeddings).build(), 5);
+
+        search.index();
+
+        assertEquals(2, embeddings.embeddedDocuments.get());
+        search.search("capture");
+        assertEquals(2, embeddings.embeddedDocuments.get());
+    }
+
+    @Test
+    void failedBootstrapDoesNotStopTheApplication() {
+        var store = mock(VectorStore.class);
+        doThrow(new IllegalStateException("embedding model unavailable")).when(store).add(anyList());
+        var search = new VectorStoreRunbookSearch(
+                RunbookCorpus.from(List.of(resource("sample.md", DOCUMENT))), store, 5);
+        var bootstrap = new AiInvestigationConfiguration().runbookIndexBootstrap(search);
+
+        assertDoesNotThrow(() -> bootstrap.run(new DefaultApplicationArguments()));
     }
 
     @Test

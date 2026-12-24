@@ -5,11 +5,14 @@ import org.kata.payment.domain.usecase.investigation.InvestigationTimeout;
 import org.kata.payment.domain.usecase.investigation.InvestigationUnavailable;
 import org.kata.payment.domain.usecase.investigation.InvalidInvestigationRequest;
 import org.kata.payment.domain.usecase.investigation.InvalidModelResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -17,9 +20,16 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class InvestigationControllerAdvice {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(InvestigationControllerAdvice.class);
+
     @ExceptionHandler({InvalidInvestigationRequest.class, HttpMessageNotReadableException.class})
     public ResponseEntity<ErrorResponse> handleInvalidRequest(Exception exception) {
         return response(HttpStatus.BAD_REQUEST, "Invalid investigation request.");
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ErrorResponse> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException exception) {
+        return response(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported content type.");
     }
 
     @ExceptionHandler(PaymentNotFoundException.class)
@@ -44,6 +54,7 @@ public class InvestigationControllerAdvice {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpected(Exception exception) {
+        LOGGER.error("Unexpected investigation error type={}", exception.getClass().getName());
         return response(HttpStatus.INTERNAL_SERVER_ERROR, "Unexpected investigation error.");
     }
 

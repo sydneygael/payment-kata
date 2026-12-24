@@ -1,5 +1,6 @@
 package org.kata.payment.infrastructure.adapter.out.ai;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.kata.payment.domain.usecase.investigation.InvestigationContext;
 import org.kata.payment.domain.usecase.investigation.InvestigationModel;
 import org.kata.payment.domain.usecase.investigation.InvestigationTimeout;
@@ -15,7 +16,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.net.SocketTimeoutException;
-import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -32,18 +32,18 @@ public class SpringAiInvestigationModel implements InvestigationModel, AutoClose
     private final ChatClient chatClient;
     private final ObjectMapper objectMapper;
     private final String systemPrompt;
-    private final Duration requestTimeout;
+    private final MeterRegistry meterRegistry;
     private final int maxToolCalls;
     private final Semaphore permits;
     private final ExecutorService executor;
 
     public SpringAiInvestigationModel(ChatClient.Builder chatClientBuilder, ObjectMapper objectMapper,
-                                      Resource systemPrompt, Duration requestTimeout,
+                                      Resource systemPrompt, MeterRegistry meterRegistry,
                                       int maxConcurrency, int maxToolCalls) {
         this.chatClient = chatClientBuilder.build();
         this.objectMapper = objectMapper;
         this.systemPrompt = readPrompt(systemPrompt);
-        this.requestTimeout = requestTimeout;
+        this.meterRegistry = meterRegistry;
         this.maxToolCalls = maxToolCalls;
         this.permits = new Semaphore(maxConcurrency, true);
         this.executor = Executors.newFixedThreadPool(maxConcurrency, Thread.ofPlatform()
@@ -52,6 +52,9 @@ public class SpringAiInvestigationModel implements InvestigationModel, AutoClose
 
     @Override
     public ModelAnswer answer(InvestigationContext context) {
+        if (context.deadline().remaining().isZero()) {
+            throw new InvestigationTimeout();
+        }
         if (!permits.tryAcquire()) {
             throw new InvestigationUnavailable();
         }
@@ -71,7 +74,7 @@ public class SpringAiInvestigationModel implements InvestigationModel, AutoClose
             }
         });
         try {
-            return future.get(requestTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            return future.get(context.deadline().remaining().toNanos(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException exception) {
             future.cancel(true);
             if (!started.get()) {
@@ -104,7 +107,7 @@ public class SpringAiInvestigationModel implements InvestigationModel, AutoClose
         return chatClient.prompt()
                 .system(systemPrompt)
                 .user(userPayload)
-                .tools(new InvestigationTools(context, maxToolCalls))
+                .tools(new InvestigationTools(context, maxToolCalls, meterRegistry))
                 .call()
                 .entity(ModelAnswer.class);
     }

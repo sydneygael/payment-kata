@@ -2,13 +2,20 @@ package org.kata.payment.infrastructure.adapter.out.ai;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.kata.payment.domain.model.Item;
 import org.kata.payment.domain.model.Money;
 import org.kata.payment.domain.model.Payment;
+import org.kata.payment.domain.model.PaymentId;
+import org.kata.payment.domain.port.out.PaymentRepository;
+import org.kata.payment.domain.usecase.investigation.InvestigatePayment;
+import org.kata.payment.domain.usecase.investigation.InvestigationRequest;
 import org.kata.payment.domain.usecase.investigation.Assessment;
 import org.kata.payment.domain.usecase.investigation.InvestigationContext;
+import org.kata.payment.domain.usecase.investigation.InvestigationDeadline;
 import org.kata.payment.domain.usecase.investigation.InvestigationModel;
 import org.kata.payment.domain.usecase.investigation.InvestigationTimeout;
 import org.kata.payment.domain.usecase.investigation.InvestigationUnavailable;
@@ -24,6 +31,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -33,6 +41,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -56,6 +65,15 @@ class SpringAiInvestigationModelTest {
 
     @Autowired
     private InvestigationModel investigationModel;
+
+    @Autowired
+    private InvestigatePayment investigatePayment;
+
+    @Autowired
+    private PaymentRepository paymentRepository;
+
+    @Autowired
+    private MeterRegistry meterRegistry;
 
     @DynamicPropertySource
     static void registerOllamaUrl(DynamicPropertyRegistry registry) {
@@ -148,6 +166,39 @@ class SpringAiInvestigationModelTest {
         assertThrows(InvestigationTimeout.class, () -> investigationModel.answer(context()));
     }
 
+    @Test
+    void retryAfterAnInvalidAnswerSharesTheRequestDeadline() {
+        var payment = paymentRepository.save(Payment.builder()
+                .id(new PaymentId())
+                .paymentType(Payment.PaymentType.CREDIT_CARD)
+                .items(List.of(new Item("item", new Money(12.50), 1)))
+                .status(Payment.PaymentStatus.AUTHORIZED)
+                .build());
+        RESPONSES.add(new StubResponse(200, completedAnswer("not-json"), 1200));
+        RESPONSES.add(new StubResponse(200, completedAnswer(), 1200));
+
+        assertThrows(InvestigationTimeout.class, () -> investigatePayment.execute(
+                new InvestigationRequest(payment.getId().id(), "Why is this payment still authorized?")));
+    }
+
+    @Test
+    void recordsToolCallsAndModelMetrics() {
+        var before = toolCalls("getPaymentSnapshot");
+        RESPONSES.add(new StubResponse(200, toolCall("getPaymentSnapshot", "{}"), 0));
+        RESPONSES.add(new StubResponse(200, completedAnswer(), 0));
+
+        investigationModel.answer(context());
+
+        assertEquals(before + 1, toolCalls("getPaymentSnapshot"));
+        assertFalse(meterRegistry.find("gen_ai.client.operation").timers().isEmpty());
+        assertFalse(meterRegistry.find("gen_ai.client.token.usage").counters().isEmpty());
+    }
+
+    private double toolCalls(String tool) {
+        var counter = meterRegistry.find("payment.ai.tool.calls").tag("tool", tool).counter();
+        return counter == null ? 0 : counter.count();
+    }
+
     private static InvestigationContext context() {
         return new InvestigationContext(
                 new PaymentSnapshot("81a6dd50-3a65-4b13-900b-761f30b27902", Payment.PaymentType.CREDIT_CARD,
@@ -155,7 +206,8 @@ class SpringAiInvestigationModelTest {
                 Set.of(Payment.PaymentStatus.CAPTURED, Payment.PaymentStatus.CANCELED),
                 "Why is this payment still authorized?",
                 List.of(new RunbookPassage("runbook:payments:v1:transitions", "Transitions", "Status transitions",
-                        "v1", "Only authorized payments can be captured.")));
+                        "v1", "Only authorized payments can be captured.")),
+                InvestigationDeadline.after(Duration.ofSeconds(2)));
     }
 
     private static String toolCall(String name, String arguments) {
@@ -176,7 +228,7 @@ class SpringAiInvestigationModelTest {
         return "{\"model\":\"stub-model\",\"created_at\":\"2026-01-01T00:00:00Z\","
                 + "\"message\":{\"role\":\"assistant\",\"content\":\""
                 + content.replace("\\", "\\\\").replace("\"", "\\\"")
-                + "\"},\"done\":true,\"done_reason\":\"stop\"}";
+                + "\"},\"done\":true,\"done_reason\":\"stop\",\"prompt_eval_count\":12,\"eval_count\":8}";
     }
 
     private static HttpServer startServer() {

@@ -111,11 +111,17 @@ The response contains `investigationId`, `paymentId`, `status`, `assessment` (`E
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` |
 | `OLLAMA_CHAT_MODEL` | `qwen3:8b` |
 | `OLLAMA_EMBEDDING_MODEL` (vector mode only) | `nomic-embed-text` |
-| `app.ai.request-timeout` (per model attempt) | `20s` |
+| `app.ai.request-timeout` (whole request, retry included) | `20s` |
 | `app.ai.max-concurrency` | `2` |
 | `app.ai.max-tool-calls` | `5` |
-| `app.ai.rag.mode` | `lexical` (`vector` uses an in-memory store) |
+| `app.ai.rag.mode` | `lexical` (`vector` uses an in-memory store, indexed at startup) |
 | `app.ai.rag.top-k` | `4` |
+
+The default model expects a GPU with enough memory. On smaller hardware, set `OLLAMA_CHAT_MODEL` to a smaller tool-capable model such as `qwen3:4b` and raise `app.ai.request-timeout`.
+
+Metrics: `payment.ai.investigations` (by outcome), `payment.ai.tool.calls` (by tool) and the Spring AI `gen_ai.client.*` meters.
+
+With the application running under the `ai-ollama` profile, `./gradlew :perf-test:gatlingAi` sends five sequential investigations.
 
 ### Test and evaluate
 
@@ -132,11 +138,12 @@ It runs the 22 golden fixtures (`eval/golden-fixtures-v1.json`), three times eac
 - The only tools take no argument and read the payment bound to the request. There is no write, SQL, shell or HTTP tool.
 - Questions and runbook passages are untrusted data. Unknown citations, unsupported hypotheses, foreign payment identifiers and oversized answers are rejected.
 - Error messages are generic. Logs and metrics (`payment.ai.investigations`) carry no question, answer or payment identifier.
-- The validator does not check the meaning of the model's free text: a wrong summary with valid citations would pass. Human review is required before any payment action.
+- English text claiming that a payment action was performed or will be performed is rejected. This is a heuristic: other languages or phrasings can pass, and some legitimate sentences can be rejected.
+- The validator does not otherwise check the meaning of the model's free text: a wrong summary with valid citations would pass. Human review is required before any payment action.
 - There is no authentication. Keep the assistant on localhost with synthetic data.
 - The application has no provider integration or event history, and the domain model has no currency.
 
-See the [SPEC-002 verification record](specs/002-payment-ai-assistant/verification.md).
+See the [SPEC-002 verification record](specs/002-payment-ai-assistant/verification.md) and [threat model review](specs/002-payment-ai-assistant/threat-model.md).
 
 ## Submission
 

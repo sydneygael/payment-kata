@@ -1,5 +1,6 @@
 package org.kata.payment.infrastructure.config;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import org.kata.payment.domain.usecase.ReadPayment;
 import org.kata.payment.domain.usecase.investigation.InvestigatePayment;
 import org.kata.payment.domain.usecase.investigation.InvestigationModel;
@@ -9,10 +10,13 @@ import org.kata.payment.infrastructure.adapter.out.ai.LexicalRunbookSearch;
 import org.kata.payment.infrastructure.adapter.out.ai.RunbookCorpus;
 import org.kata.payment.infrastructure.adapter.out.ai.SpringAiInvestigationModel;
 import org.kata.payment.infrastructure.adapter.out.ai.VectorStoreRunbookSearch;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.vectorstore.SimpleVectorStore;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -25,6 +29,8 @@ import java.time.Duration;
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(name = "app.ai.enabled", havingValue = "true")
 public class AiInvestigationConfiguration {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(AiInvestigationConfiguration.class);
 
     @Bean
     public RunbookCorpus runbookCorpus() {
@@ -39,18 +45,31 @@ public class AiInvestigationConfiguration {
 
     @Bean
     @ConditionalOnProperty(name = "app.ai.rag.mode", havingValue = "vector")
-    public RunbookSearch vectorRunbookSearch(RunbookCorpus corpus, EmbeddingModel embeddingModel,
-                                             @Value("${app.ai.rag.top-k:4}") int topK) {
+    public VectorStoreRunbookSearch vectorRunbookSearch(RunbookCorpus corpus, EmbeddingModel embeddingModel,
+                                                        @Value("${app.ai.rag.top-k:4}") int topK) {
         return new VectorStoreRunbookSearch(corpus, SimpleVectorStore.builder(embeddingModel).build(), topK);
+    }
+
+    @Bean
+    @ConditionalOnProperty(name = "app.ai.rag.mode", havingValue = "vector")
+    public ApplicationRunner runbookIndexBootstrap(VectorStoreRunbookSearch search) {
+        return arguments -> {
+            try {
+                search.index();
+            } catch (RuntimeException exception) {
+                LOGGER.warn("Runbook indexing failed; it will be attempted again on the first search");
+            }
+        };
     }
 
     @Bean
     public InvestigatePayment investigatePayment(ReadPayment readPayment,
                                                  ObjectProvider<InvestigationModel> investigationModel,
-                                                 RunbookSearch runbookSearch) {
+                                                 RunbookSearch runbookSearch,
+                                                 @Value("${app.ai.request-timeout:20s}") Duration requestTimeout) {
         return new InvestigatePayment(readPayment, investigationModel.getIfAvailable(() -> context -> {
             throw new InvestigationUnavailable();
-        }), runbookSearch);
+        }), runbookSearch, requestTimeout);
     }
 
     @Bean(destroyMethod = "close")
@@ -59,10 +78,10 @@ public class AiInvestigationConfiguration {
             ChatClient.Builder chatClientBuilder,
             ObjectMapper objectMapper,
             @Value("classpath:prompts/investigation-system-v1.st") Resource systemPrompt,
-            @Value("${app.ai.request-timeout:20s}") Duration requestTimeout,
+            MeterRegistry meterRegistry,
             @Value("${app.ai.max-concurrency:2}") int maxConcurrency,
             @Value("${app.ai.max-tool-calls:5}") int maxToolCalls) {
         return new SpringAiInvestigationModel(chatClientBuilder, objectMapper, systemPrompt,
-                requestTimeout, maxConcurrency, maxToolCalls);
+                meterRegistry, maxConcurrency, maxToolCalls);
     }
 }

@@ -67,6 +67,15 @@ class InvestigationControllerTest {
     }
 
     @Test
+    void unsupportedContentTypeIsRejectedAsAClientError() throws Exception {
+        mvc().perform(post("/ai/investigations")
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content(request(UUID.randomUUID().toString())))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.message").value("Unsupported content type."));
+    }
+
+    @Test
     void mapsMissingPaymentToNotFoundWithoutLeakingIdentifier() throws Exception {
         var paymentId = UUID.randomUUID().toString();
         var investigatePayment = mock(InvestigatePayment.class);

@@ -4,6 +4,7 @@ import org.kata.payment.domain.model.Payment;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 public record InvestigationResult(
         String investigationId,
@@ -15,6 +16,8 @@ public record InvestigationResult(
         List<Hypothesis> hypotheses,
         List<String> recommendedChecks,
         List<Citation> citations) {
+
+    private static final String HUMAN_REVIEW_NOTICE = "Any action on this payment requires human review.";
 
     public InvestigationResult {
         facts = List.copyOf(facts);
@@ -33,7 +36,7 @@ public record InvestigationResult(
                 answer.summary(),
                 facts,
                 answer.hypotheses(),
-                answer.recommendedChecks(),
+                Stream.concat(Stream.of(HUMAN_REVIEW_NOTICE), answer.recommendedChecks().stream()).toList(),
                 citations);
     }
 }

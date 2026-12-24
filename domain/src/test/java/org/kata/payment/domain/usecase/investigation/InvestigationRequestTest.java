@@ -1,6 +1,8 @@
 package org.kata.payment.domain.usecase.investigation;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.UUID;
 
@@ -18,6 +20,18 @@ class InvestigationRequestTest {
 
         assertEquals(paymentId, request.paymentId());
         assertEquals(question, request.question());
+    }
+
+    @Test
+    void acceptsThePositiveIntegerPaymentIdAssignedByJpaStorage() {
+        assertEquals("42", new InvestigationRequest("42", "Why is this pending?").paymentId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-1", "007", "1.5", "9223372036854775808"})
+    void rejectsNumbersThatJpaStorageCannotAssign(String paymentId) {
+        assertThrows(InvalidInvestigationRequest.class,
+                () -> new InvestigationRequest(paymentId, "Why is this pending?"));
     }
 
     @Test

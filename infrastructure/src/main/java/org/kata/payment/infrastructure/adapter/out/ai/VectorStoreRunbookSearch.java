@@ -28,6 +28,10 @@ public class VectorStoreRunbookSearch implements RunbookSearch {
         this.topK = topK;
     }
 
+    public void index() {
+        indexOnce();
+    }
+
     @Override
     public List<RunbookPassage> search(String query) {
         if (passagesById.isEmpty()) {

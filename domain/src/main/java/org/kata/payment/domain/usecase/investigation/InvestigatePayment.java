@@ -4,6 +4,7 @@ import org.kata.payment.domain.model.Payment;
 import org.kata.payment.domain.model.PaymentId;
 import org.kata.payment.domain.usecase.ReadPayment;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -11,12 +12,21 @@ import java.util.Objects;
 
 public class InvestigatePayment {
 
+    private static final Duration DEFAULT_TIME_BUDGET = Duration.ofSeconds(20);
+
     private final ReadPayment readPayment;
     private final InvestigationModel model;
     private final RunbookSearch runbookSearch;
     private final ModelAnswerValidator validator;
+    private final Duration timeBudget;
 
     public InvestigatePayment(ReadPayment readPayment, InvestigationModel model, RunbookSearch runbookSearch) {
+        this(readPayment, model, runbookSearch, DEFAULT_TIME_BUDGET);
+    }
+
+    public InvestigatePayment(ReadPayment readPayment, InvestigationModel model, RunbookSearch runbookSearch,
+                              Duration timeBudget) {
+        this.timeBudget = Objects.requireNonNull(timeBudget);
         this.readPayment = Objects.requireNonNull(readPayment);
         this.model = Objects.requireNonNull(model);
         this.runbookSearch = Objects.requireNonNull(runbookSearch);
@@ -27,13 +37,14 @@ public class InvestigatePayment {
         Objects.requireNonNull(request);
         var payment = readPayment.execute(new PaymentId(request.paymentId()));
         var snapshot = PaymentSnapshot.from(payment);
+        var deadline = InvestigationDeadline.after(timeBudget);
         var passages = findPassages(request.question());
         var context = new InvestigationContext(snapshot, TransitionPolicy.allowedFrom(snapshot.status()),
-                request.question(), passages);
+                request.question(), passages, deadline);
 
         for (var attempt = 0; attempt < 2; attempt++) {
-            var answer = model.answer(context);
             try {
+                var answer = model.answer(context);
                 validator.validate(answer, passages, snapshot);
                 return InvestigationResult.from(snapshot, answer, facts(snapshot), citations(passages, answer));
             } catch (InvalidModelResponse exception) {

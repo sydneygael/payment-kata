@@ -16,6 +16,8 @@ public class ModelAnswerValidator {
     private static final Pattern UUID_PATTERN = Pattern.compile(
             "(?i)\\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b");
 
+    private final ActionClaimDetector actionClaimDetector = new ActionClaimDetector();
+
     public void validate(ModelAnswer answer, List<RunbookPassage> passages, PaymentSnapshot snapshot) {
         if (answer == null || answer.assessment() == null || !hasLength(answer.summary(), MAX_SUMMARY_LENGTH)
                 || answer.hypotheses() == null || answer.hypotheses().size() > MAX_HYPOTHESES
@@ -36,13 +38,13 @@ public class ModelAnswerValidator {
             throw new InvalidModelResponse();
         }
 
-        validateText(answer.summary(), snapshot.id());
+        validateText(answer.summary(), snapshot);
         for (var hypothesis : answer.hypotheses()) {
             if (hypothesis == null || !hasLength(hypothesis.statement(), MAX_HYPOTHESIS_LENGTH)
                     || hypothesis.sourceIds() == null || hypothesis.sourceIds().isEmpty()) {
                 throw new InvalidModelResponse();
             }
-            validateText(hypothesis.statement(), snapshot.id());
+            validateText(hypothesis.statement(), snapshot);
             for (var sourceId : hypothesis.sourceIds()) {
                 if (!citationIds.contains(sourceId)) {
                     throw new InvalidModelResponse();
@@ -53,7 +55,7 @@ public class ModelAnswerValidator {
             if (!hasLength(check, MAX_RECOMMENDED_CHECK_LENGTH)) {
                 throw new InvalidModelResponse();
             }
-            validateText(check, snapshot.id());
+            validateText(check, snapshot);
         }
     }
 
@@ -61,12 +63,15 @@ public class ModelAnswerValidator {
         return value != null && !value.isBlank() && value.length() <= maximum;
     }
 
-    private static void validateText(String value, String paymentId) {
+    private void validateText(String value, PaymentSnapshot snapshot) {
         var matcher = UUID_PATTERN.matcher(value);
         while (matcher.find()) {
-            if (!matcher.group().equalsIgnoreCase(paymentId)) {
+            if (!matcher.group().equalsIgnoreCase(snapshot.id())) {
                 throw new InvalidModelResponse();
             }
+        }
+        if (actionClaimDetector.claimsAction(value, snapshot.status())) {
+            throw new InvalidModelResponse();
         }
     }
 }

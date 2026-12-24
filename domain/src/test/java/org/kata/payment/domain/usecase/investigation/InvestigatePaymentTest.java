@@ -127,6 +127,47 @@ class InvestigatePaymentTest {
     }
 
     @Test
+    void unreadableModelOutputIsRetriedOnce() {
+        var repository = mock(PaymentRepository.class);
+        var model = mock(InvestigationModel.class);
+        var runbookSearch = mock(RunbookSearch.class);
+        var paymentId = new PaymentId();
+        when(repository.findById(paymentId)).thenReturn(Optional.of(
+                paymentWithStatus(paymentId, Payment.PaymentStatus.NEW)));
+        when(runbookSearch.search(anyString())).thenReturn(List.of());
+        when(model.answer(any(InvestigationContext.class)))
+                .thenThrow(new InvalidModelResponse())
+                .thenReturn(new ModelAnswer(Assessment.INSUFFICIENT_EVIDENCE, "No verified answer is available.",
+                        List.of(), List.of("Review the record."), List.of()));
+        var useCase = new InvestigatePayment(new ReadPayment(repository), model, runbookSearch);
+
+        var result = useCase.execute(new InvestigationRequest(paymentId.id(), "What is the next step?"));
+
+        assertEquals("No verified answer is available.", result.summary());
+        verify(model, times(2)).answer(any(InvestigationContext.class));
+    }
+
+    @Test
+    void everyResultStatesThatPaymentActionsRequireHumanReview() {
+        var repository = mock(PaymentRepository.class);
+        var model = mock(InvestigationModel.class);
+        var runbookSearch = mock(RunbookSearch.class);
+        var paymentId = new PaymentId();
+        when(repository.findById(paymentId)).thenReturn(Optional.of(
+                paymentWithStatus(paymentId, Payment.PaymentStatus.AUTHORIZED)));
+        when(runbookSearch.search(anyString())).thenReturn(List.of());
+        when(model.answer(any(InvestigationContext.class))).thenReturn(new ModelAnswer(
+                Assessment.INSUFFICIENT_EVIDENCE, "The cause is unknown.",
+                List.of(), List.of("Capture the payment now."), List.of()));
+        var useCase = new InvestigatePayment(new ReadPayment(repository), model, runbookSearch);
+
+        var result = useCase.execute(new InvestigationRequest(paymentId.id(), "What is the next step?"));
+
+        assertEquals("Any action on this payment requires human review.", result.recommendedChecks().getFirst());
+        assertEquals(2, result.recommendedChecks().size());
+    }
+
+    @Test
     void unavailableRunbookSearchProducesNoFabricatedCitation() {
         var repository = mock(PaymentRepository.class);
         var model = mock(InvestigationModel.class);
